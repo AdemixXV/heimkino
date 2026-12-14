@@ -1,6 +1,6 @@
-import { h, announce } from './dom.js?v=8f3f30a30c';
-import { canWriteBoard, login, sessionVersion } from './auth.js?v=8f3f30a30c';
-import { board, BOARD_NAME, NOTIFY_KEY, setBoardNotifications } from './board.js?v=8f3f30a30c';
+import { h, announce } from './dom.js?v=5a5d459356';
+import { canWriteBoard, login, sessionVersion } from './auth.js?v=5a5d459356';
+import { board, BOARD_NAME, NOTIFY_KEY, setBoardNotifications } from './board.js?v=5a5d459356';
 
 const btn = (text, onclick, quiet = false) => h('button', { type: 'button', class: `btn${quiet ? ' btn--quiet' : ''}`, text, onclick });
 const sameId = (a, b) => Boolean(a && b && a.toLowerCase() === b.toLowerCase());

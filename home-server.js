@@ -1,4 +1,4 @@
-import { buildLibrary } from './titles.js?v=8f3f30a30c';
+import { buildLibrary } from './titles.js?v=5a5d459356';
 
 const ADDRESS_KEY = 'heimkino-handy:v1:home-address';
 export function serverAddress(value) {
@@ -22,12 +22,26 @@ export class HomeServer {
     try { const address = storage?.getItem(ADDRESS_KEY); if (address) this.address = serverAddress(address); } catch {}
   }
   get connected() { return Boolean(this.token && this.userId); }
+  sessionRecord() {
+    if (!this.connected || !this.owner) return null;
+    return { schema: 1, owner: this.owner, address: this.address, userId: this.userId, serverId: this.serverId, token: this.token, deviceId: this.deviceId };
+  }
+  restoreRecord(record, owner) {
+    if (record?.schema !== 1 || record.owner !== owner || !owner) return false;
+    try { serverAddress(record.address); } catch { return false; }
+    if (![record.owner, record.userId, record.serverId, record.deviceId].every((id) => typeof id === 'string' && /^[A-Za-z0-9._:-]{1,200}$/.test(id)) ||
+        typeof record.token !== 'string' || !record.token.length || record.token.length > 8192 || /["\r\n]/.test(record.token)) return false;
+    this.generation += 1;
+    for (const field of ['owner', 'address', 'userId', 'serverId', 'token', 'deviceId']) this[field] = record[field];
+    this.remembered = true; this.rememberStatus = 'saved'; this.status = 'Heimserver-Anmeldung wiederhergestellt'; return true;
+  }
   ensure(generation, address = this.address) {
     if (generation !== this.generation || address !== this.address) throw new Error('Die Heimserver-Anmeldung wurde geändert.');
   }
   disconnect() {
     this.generation += 1; this.token = null; this.userId = null; this.serverId = null;
     this.status = 'Nicht verbunden'; this.count = 0; this.duplicates = 0;
+    this.remembered = false; this.onSessionChange?.(false);
   }
   async request(path, { method = 'GET', body, timeout = 12000, signal } = {}) {
     const generation = this.generation, address = this.address, token = this.token;
@@ -39,7 +53,7 @@ export class HomeServer {
     signal?.addEventListener('abort', abort, { once: true });
     const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeout);
     try {
-      const headers = { Authorization: `MediaBrowser Client="Heimkino", Device="Browser", DeviceId="${this.deviceId}", Version="1.10.2"${token ? `, Token="${token}"` : ''}` };
+      const headers = { Authorization: `MediaBrowser Client="Heimkino", Device="Browser", DeviceId="${this.deviceId}", Version="1.11.0"${token ? `, Token="${token}"` : ''}` };
       if (body !== undefined) headers['Content-Type'] = 'application/json';
       const res = await this.fetcher(url.href, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer', signal: controller.signal });
       if (signal?.aborted) throw cancelled();
@@ -75,6 +89,7 @@ export class HomeServer {
     if (!result.AccessToken || !result.User?.Id || /["\r\n]/.test(result.AccessToken)) throw new Error('Jellyfin hat keine gültige Anmeldung geliefert.');
     this.token = result.AccessToken; this.userId = result.User.Id; this.serverId = info.Id;
     this.status = 'Heimserver verbunden';
+    this.onSessionChange?.(true);
   }
   mediaUrl(path, params = {}) {
     const url = new URL(path, `${this.address}/`);

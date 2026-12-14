@@ -1,22 +1,28 @@
-import { h } from './dom.js?v=8f3f30a30c';
-import { homeServer, serverAddress } from './home-server.js?v=8f3f30a30c';
+import { h } from './dom.js?v=5a5d459356';
+import { homeServer, serverAddress } from './home-server.js?v=5a5d459356';
 
 export function mountHomeServer({ onChange = async () => {} } = {}) {
   const root = h('section', { class: 'panel home-server', 'aria-label': 'Heimserver' });
   let busy = false, disposed = false, probeGeneration = 0;
-  let status, vpnStatus, vpnButton;
+  let status, vpnStatus, vpnButton, rememberedStatus;
   const current = () => !disposed && root.isConnected;
   const button = (text, onclick) => h('button', { type: 'button', class: 'btn btn--quiet', text, onclick });
   const vpnText = () => window.heimkinoHome?.vpnActive === true ? 'Android-VPN ist aktiv.' : window.heimkinoHome?.vpnActive === false ? 'Android-VPN ist nicht aktiv.' : 'VPN-Status hier nicht verfügbar. Die Serverprüfung zeigt, ob dein Heimserver erreichbar ist.';
   const vpnButtonText = () => window.heimkinoHome?.vpnActive === true ? 'Tailscale öffnen' : 'Tailscale einschalten';
+  const rememberText = () => homeServer.remembered ? 'Anmeldung auf diesem Handy verschlüsselt gemerkt.'
+    : homeServer.rememberStatus === 'error' ? 'Die Anmeldung konnte nicht dauerhaft gespeichert werden. Bitte erneut verbinden.'
+    : window.heimkinoHomeSession?.save ? (homeServer.connected ? 'Anmeldung wird auf diesem Handy gespeichert …' : 'Nach dem Verbinden bleibt die Anmeldung auf diesem Handy verschlüsselt gespeichert.')
+    : 'Zum Merken der Anmeldung bitte APK1.11.0 oder neuer installieren. Im Browser bleibt die Anmeldung vorübergehend.';
   const updateNative = () => {
     if (!current()) return;
     vpnStatus.textContent = vpnText(); vpnButton.textContent = vpnButtonText();
+    rememberedStatus.textContent = rememberText();
   };
   function draw() {
     if (disposed) return;
     status = h('p', { role: 'status', 'aria-live': 'polite', text: homeServer.status });
     vpnStatus = h('p', { class: 'help', text: vpnText() });
+    rememberedStatus = h('p', { class: 'help', 'aria-live': 'polite', text: rememberText() });
     const address = h('input', { id: 'home-address', type: 'url', value: homeServer.address, placeholder: 'https://dein-server.dein-tailnet.ts.net', required: true, autocomplete: 'url', autocapitalize: 'off', spellcheck: false });
     const username = h('input', { id: 'home-user', type: 'text', required: true, autocomplete: 'username', autocapitalize: 'off', spellcheck: false });
     const password = h('input', { id: 'home-password', type: 'password', required: true, autocomplete: 'current-password' });
@@ -44,10 +50,11 @@ export function mountHomeServer({ onChange = async () => {} } = {}) {
       else status.textContent = 'Bitte Tailscale am Handy einschalten und hier auf Verbindung prüfen tippen. Mit APK1.10.0 kann Heimkino Tailscale öffnen.';
     });
     root.replaceChildren(h('h2', { text: 'Heimserver' }), status,
-      h('p', { class: 'help', text: 'Deine Jellyfin-Filme erscheinen in derselben Bibliothek. OneDrive bleibt verfügbar. Die Serveradresse bleibt auf diesem Gerät; Anmeldung gilt bis zum Schließen oder Neuladen der Seite.' }),
+      h('p', { class: 'help', text: 'Deine Jellyfin-Filme erscheinen in derselben Bibliothek. OneDrive bleibt verfügbar. Die Serveradresse bleibt auf diesem Gerät.' }),
+      rememberedStatus,
       homeServer.connected ? h('div', {}, h('p', { text: `${homeServer.count} Heimserver-Videos · ${homeServer.duplicates} doppelte Videos` }), button('Heimserver trennen', async () => { homeServer.disconnect(); draw(); await onChange(); })) : form,
       vpnStatus, h('div', { class: 'actions' }, vpnButton, check),
-      h('details', {}, h('summary', { text: 'Was brauche ich dafür?' }), h('p', { text: 'Einen eigenen Jellyfin-Server mit HTTPS im Tailscale-Netz, einen Jellyfin-Nutzer und die eingerichtete Tailscale-App. Erlaube gegebenenfalls den lokalen Netzwerkzugriff. Passwörter und Anmeldeschlüssel werden nicht dauerhaft gespeichert.' })),
+      h('details', {}, h('summary', { text: 'Was brauche ich dafür?' }), h('p', { text: 'Einen eigenen Jellyfin-Server mit HTTPS im Tailscale-Netz, einen Jellyfin-Nutzer und die eingerichtete Tailscale-App. Erlaube gegebenenfalls den lokalen Netzwerkzugriff. In der aktuellen APK bleibt die Anmeldung verschlüsselt gespeichert. Heimserver trennen oder Abmelden entfernt sie.' })),
       h('p', { class: 'help', text: 'Testfassung: MP4-Spulen und MKV/Umrechnung bitte auf deinem Handy prüfen. Die echte Server-Abnahme steht noch aus.' }));
   }
   const onResume = async () => {
@@ -65,8 +72,10 @@ export function mountHomeServer({ onChange = async () => {} } = {}) {
   document.addEventListener('visibilitychange', onResume);
   window.addEventListener('heimkino-home-resume', onResume);
   window.addEventListener('heimkino-home-state', updateNative);
+  window.addEventListener('heimkino-home-session-state', updateNative);
+  window.addEventListener('heimkino-home-session-ready', updateNative);
   draw();
   window.heimkinoHome?.refresh?.();
-  root.dispose = () => { disposed = true; probeGeneration += 1; document.removeEventListener('visibilitychange', onResume); window.removeEventListener('heimkino-home-resume', onResume); window.removeEventListener('heimkino-home-state', updateNative); };
+  root.dispose = () => { disposed = true; probeGeneration += 1; document.removeEventListener('visibilitychange', onResume); window.removeEventListener('heimkino-home-resume', onResume); window.removeEventListener('heimkino-home-state', updateNative); window.removeEventListener('heimkino-home-session-state', updateNative); window.removeEventListener('heimkino-home-session-ready', updateNative); };
   return root;
 }

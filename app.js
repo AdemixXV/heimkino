@@ -2,16 +2,17 @@
 // Detailseite mit Beschreibung, IMDb-Bewertung, FSK, Trailer, Besetzung und ähnlichen Filmen, Suche mit
 // Genres, Abspielen mit Weiterschauen. Alles kommt direkt aus OneDrive, die Filmdaten aus
 // "heimkino-katalog.json" (erzeugt auf dem Laptop von scripts/film-infos.js).
-import { AuthError, canSilentLogin, completeLogin, hasSession, isConfigured, login, logout, onSessionChange } from './auth.js?v=8f3f30a30c';
-import { announce, h } from './dom.js?v=8f3f30a30c';
-import { NBSP, formatBytes, formatDuration, initialOf, resolutionLabel } from './format.js?v=8f3f30a30c';
-import { LibraryAccessDenied, SignInNeeded, demo, oneDrive } from './sources.js?v=8f3f30a30c';
-import { allProgress, clearProgress, configureProgress, getProgress, isFinished, isResumable, rememberQuality, saveProgress, watchedItems } from './progress.js?v=8f3f30a30c';
-import { configureTitleAliases, hideContinue, isHidden, isSaved, restoreContinue, savedKeys, seenOverride, setSeen, toggleSaved } from './library-state.js?v=8f3f30a30c';
-import { mountBoard } from './board-view.js?v=8f3f30a30c';
-import { homeServer } from './home-server.js?v=8f3f30a30c';
-import { mergeLibraries } from './home-library.js?v=8f3f30a30c';
-import { mountHomeServer } from './home-server-view.js?v=8f3f30a30c';
+import { AuthError, canSilentLogin, completeLogin, hasSession, isConfigured, login, logout, onSessionChange } from './auth.js?v=5a5d459356';
+import { announce, h } from './dom.js?v=5a5d459356';
+import { NBSP, formatBytes, formatDuration, initialOf, resolutionLabel } from './format.js?v=5a5d459356';
+import { LibraryAccessDenied, SignInNeeded, demo, oneDrive } from './sources.js?v=5a5d459356';
+import { allProgress, clearProgress, configureProgress, getProgress, isFinished, isResumable, rememberQuality, saveProgress, watchedItems } from './progress.js?v=5a5d459356';
+import { configureTitleAliases, hideContinue, isHidden, isSaved, restoreContinue, savedKeys, seenOverride, setSeen, toggleSaved } from './library-state.js?v=5a5d459356';
+import { mountBoard } from './board-view.js?v=5a5d459356';
+import { homeServer } from './home-server.js?v=5a5d459356';
+import { mergeLibraries } from './home-library.js?v=5a5d459356';
+import { mountHomeServer } from './home-server-view.js?v=5a5d459356';
+import { restoreHomeSession, forgetHomeSession } from './home-session.js?v=5a5d459356';
 
 const view = document.getElementById('view');
 const tabLinks = [...document.querySelectorAll('.tabs__link')];
@@ -27,7 +28,7 @@ if (intro) {
 
 const MODE_KEY = 'heimkino-handy:v1:mode';
 const CACHE_KEY = 'heimkino-handy:v4:library';
-const WEB_VERSION = '8f3f30a30c';
+const WEB_VERSION = '5a5d459356';
 const collator = new Intl.Collator('de', { numeric: true, sensitivity: 'base' });
 
 const state = {
@@ -637,13 +638,20 @@ function renderSearch() {
 function versionFooter() {
   const native = window.heimkinoAppUpdates;
   const messages = { idle: 'Updates werden beim Öffnen automatisch geprüft.', checking: 'Suche nach App-Updates …', current: 'Die App ist aktuell.', downloading: 'Neue App-Version wird heruntergeladen …', ready: `Version ${native?.latestVersion ?? ''} ist bereit. Android fragt vor der Installation nach deiner Bestätigung.`, error: 'Updateprüfung gerade nicht möglich. Bitte später erneut versuchen.' };
+  const status = h('p', { role: 'status', 'aria-live': 'polite', text: messages[native?.status] ?? messages.idle });
+  const check = button(native && ['checking', 'downloading'].includes(native.status) ? 'Suche läuft …' : 'Nach Updates suchen', () => {
+    check.disabled = true; check.textContent = 'Suche läuft …'; status.textContent = 'Suche nach App-Updates …';
+    try { native.check(); } catch { status.textContent = 'Die Updateprüfung konnte nicht gestartet werden. Bitte Heimkino neu öffnen.'; check.disabled = false; check.textContent = 'Nach Updates suchen'; }
+  }, 'btn--quiet');
+  check.disabled = Boolean(native && ['checking', 'downloading'].includes(native.status));
   return h('footer', { class: 'profile__version' },
     native?.version && h('p', { text: `App-Version ${native.version}` }),
     h('p', { text: `Web-Version ${WEB_VERSION.startsWith('__') ? 'Entwicklung' : WEB_VERSION}` }),
-    native && h('p', { role: 'status', text: messages[native.status] ?? messages.idle }),
+    native && status,
+    native?.lastCheckedAt > 0 && h('p', { class: 'help', text: `Zuletzt geprüft: ${new Date(native.lastCheckedAt).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'medium' })}` }),
     native && h('div', { class: 'actions' },
       native.status === 'ready' && button('Update installieren', () => native.install()),
-      button('Nach Updates suchen', () => native.check(), 'btn--quiet')));
+      check));
 }
 
 function renderProfile() {
@@ -1328,8 +1336,7 @@ function endDemo() {
 // ---------- Ablauf ----------
 
 window.addEventListener('heimkino-update-state', () => {
-  if (document.activeElement?.closest?.('.home-server form')) return;
-  if (state.route.name === 'profile' && !document.body.hasAttribute('data-locked')) renderProfile();
+  if (state.route.name === 'profile' && !document.body.hasAttribute('data-locked')) document.querySelector('.profile__version')?.replaceWith(versionFooter());
 });
 
 function render() {
@@ -1393,6 +1400,12 @@ async function boot() {
       return;
     }
     state.source = oneDrive;
+    try {
+      const owner = await oneDrive.accountId();
+      if (session !== state.sessionId) return;
+      await restoreHomeSession(owner);
+      if (session !== state.sessionId) return;
+    } catch { /* OneDrive loading still handles authentication/network failures below. */ }
     if (outcome === 'signed-in') storageSet('localStorage', CACHE_KEY, null);
     if (!state.library) setLibrary(readCache()); // sofort den letzten Stand zeigen, dann auffrischen
   }
@@ -1416,6 +1429,7 @@ function renderAfterLibraryUpdate() {
 }
 
 function invalidateSession() {
+  forgetHomeSession();
   homeServer.disconnect();
   state.sessionId += 1;
   state.renderId += 1;

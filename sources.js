@@ -1,8 +1,8 @@
 // Woher die Videos kommen: aus OneDrive (Microsoft Graph) oder, zum Ausprobieren, aus der Demo des Testservers.
 // Beide liefern dasselbe: eine Liste mit Einträgen für buildLibrary() und eine Abspieladresse pro Video.
-import { accessToken, AuthError, sessionSignal, sessionVersion } from './auth.js?v=8f3f30a30c';
-import { CONFIG } from './config.js?v=8f3f30a30c';
-import { buildLibrary } from './titles.js?v=8f3f30a30c';
+import { accessToken, AuthError, sessionSignal, sessionVersion } from './auth.js?v=5a5d459356';
+import { CONFIG } from './config.js?v=5a5d459356';
+import { buildLibrary } from './titles.js?v=5a5d459356';
 
 const GRAPH = 'https://graph.microsoft.com/v1.0';
 const VIDEO_FILE = /\.(mp4|m4v|mov|webm)$/i;
@@ -121,6 +121,11 @@ function limiter(n) {
 
 export const oneDrive = {
   name: 'onedrive',
+  async accountId() {
+    const me = await graph('/me?$select=id');
+    if (!me?.id) throw new Error('Das Microsoft-Konto konnte nicht bestätigt werden.');
+    return me.id;
+  },
 
   async account() {
     const me = await graph('/me?$select=displayName,userPrincipalName');
