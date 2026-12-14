@@ -2,16 +2,16 @@
 // Detailseite mit Beschreibung, IMDb-Bewertung, FSK, Trailer, Besetzung und ähnlichen Filmen, Suche mit
 // Genres, Abspielen mit Weiterschauen. Alles kommt direkt aus OneDrive, die Filmdaten aus
 // "heimkino-katalog.json" (erzeugt auf dem Laptop von scripts/film-infos.js).
-import { AuthError, canSilentLogin, completeLogin, hasSession, isConfigured, login, logout, onSessionChange } from './auth.js?v=458cf89e1a';
-import { announce, h } from './dom.js?v=458cf89e1a';
-import { NBSP, formatBytes, formatDuration, initialOf, resolutionLabel } from './format.js?v=458cf89e1a';
-import { LibraryAccessDenied, SignInNeeded, demo, oneDrive } from './sources.js?v=458cf89e1a';
-import { allProgress, clearProgress, configureProgress, getProgress, isFinished, isResumable, rememberQuality, saveProgress, watchedItems } from './progress.js?v=458cf89e1a';
-import { configureTitleAliases, hideContinue, isHidden, isSaved, restoreContinue, savedKeys, seenOverride, setSeen, toggleSaved } from './library-state.js?v=458cf89e1a';
-import { mountBoard } from './board-view.js?v=458cf89e1a';
-import { homeServer } from './home-server.js?v=458cf89e1a';
-import { mergeLibraries } from './home-library.js?v=458cf89e1a';
-import { mountHomeServer } from './home-server-view.js?v=458cf89e1a';
+import { AuthError, canSilentLogin, completeLogin, hasSession, isConfigured, login, logout, onSessionChange } from './auth.js?v=8f3f30a30c';
+import { announce, h } from './dom.js?v=8f3f30a30c';
+import { NBSP, formatBytes, formatDuration, initialOf, resolutionLabel } from './format.js?v=8f3f30a30c';
+import { LibraryAccessDenied, SignInNeeded, demo, oneDrive } from './sources.js?v=8f3f30a30c';
+import { allProgress, clearProgress, configureProgress, getProgress, isFinished, isResumable, rememberQuality, saveProgress, watchedItems } from './progress.js?v=8f3f30a30c';
+import { configureTitleAliases, hideContinue, isHidden, isSaved, restoreContinue, savedKeys, seenOverride, setSeen, toggleSaved } from './library-state.js?v=8f3f30a30c';
+import { mountBoard } from './board-view.js?v=8f3f30a30c';
+import { homeServer } from './home-server.js?v=8f3f30a30c';
+import { mergeLibraries } from './home-library.js?v=8f3f30a30c';
+import { mountHomeServer } from './home-server-view.js?v=8f3f30a30c';
 
 const view = document.getElementById('view');
 const tabLinks = [...document.querySelectorAll('.tabs__link')];
@@ -27,7 +27,7 @@ if (intro) {
 
 const MODE_KEY = 'heimkino-handy:v1:mode';
 const CACHE_KEY = 'heimkino-handy:v4:library';
-const WEB_VERSION = '458cf89e1a';
+const WEB_VERSION = '8f3f30a30c';
 const collator = new Intl.Collator('de', { numeric: true, sensitivity: 'base' });
 
 const state = {
@@ -959,29 +959,38 @@ async function renderWatch(id, token) {
 
 async function mountVideo(ctx, { resumeAt = null, autoplay = false } = {}) {
   const { item, t } = ctx;
+  ctx.pendingStart?.abort();
+  const startId = ctx.startId = (ctx.startId ?? 0) + 1;
+  const controller = new AbortController();
+  ctx.pendingStart = controller;
+  const current = () => ctx.token === state.renderId && ctx.startId === startId && !controller.signal.aborted;
   ctx.shouldPlay = autoplay;
   ctx.resumeAt = resumeAt;
+  ctx.media.replaceChildren(panel({ title: item.home && !ctx.forceOneDrive ? 'Film wird vorbereitet …' : 'Video wird geladen …',
+    text: item.home && !ctx.forceOneDrive ? 'Der Heimserver bereitet die Wiedergabe vor. Das kann etwa eine Minute dauern. Heimkino wartet bis zu zwei Minuten. Mit Zurück kannst du abbrechen.' : 'Die Abspieladresse wird geladen.' }));
   let url;
   try {
     ctx.homeActive = false;
     if (item.home && !ctx.forceOneDrive && homeServer.connected) {
-      try { url = await homeServer.playUrl(item.home.id); ctx.homeActive = true; }
-      catch (error) { if (item.homeOnly) throw error; ctx.forceOneDrive = true; }
+      try { url = await homeServer.playUrl(item.home.id, { signal: controller.signal }); if (!current()) return; ctx.homeActive = true; }
+      catch (error) { if (!current() || item.homeOnly) throw error; ctx.forceOneDrive = true; }
     }
     if (!url) {
       if (item.homeOnly) throw new Error('Heimserver nicht verbunden. Tailscale einschalten und im Profil am Heimserver anmelden.');
       url = await state.source.playUrl(item);
     }
   } catch (err) {
-    if (ctx.token !== state.renderId) return;
+    if (!current()) return;
     if (err instanceof SignInNeeded) {
       showSignIn('Die Anmeldung ist abgelaufen. Danach geht es mit diesem Video weiter.');
       return;
     }
     ctx.media.replaceChildren(panel({ title: 'Das Video lässt sich nicht laden', text: err.message, tone: 'error', actions: [button('Erneut versuchen', () => mountVideo(ctx, { resumeAt, autoplay }))] }));
     return;
+  } finally {
+    if (ctx.pendingStart === controller) ctx.pendingStart = null;
   }
-  if (ctx.token !== state.renderId) return;
+  if (!current()) return;
 
   const poster = (t && episodeMeta(t, item)?.still) ?? (t ? backdropOf(t) : item.thumb);
   const video = h('video', { controls: true, playsinline: true, preload: 'metadata', poster: poster ?? null, 'aria-label': t?.name ?? item.title });
@@ -1032,6 +1041,9 @@ function persist(ctx) {
 }
 
 function disposePlayer(ctx) {
+  ctx.pendingStart?.abort();
+  ctx.pendingStart = null;
+  ctx.startId = (ctx.startId ?? 0) + 1;
   persist(ctx);
   if (!ctx.video) return;
   ctx.video.pause();

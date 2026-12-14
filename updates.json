@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "version": "1.10.1",
-  "versionCode": 15,
-  "url": "https://ademixxv.github.io/heimkino/downloads/Heimkino-1.10.1.apk",
+  "version": "1.10.2",
+  "versionCode": 16,
+  "url": "https://ademixxv.github.io/heimkino/downloads/Heimkino-1.10.2.apk",
   "size": 271014,
-  "sha256": "68473e5b3875f6b5b582db52bfecc4f9b4d9f13a44861b05880f4a48fc361ba7",
-  "webVersion": "458cf89e1a"
+  "sha256": "1a978a714511e72eb8a7b442317d8194a1e00d30d9248c1e9e4683c293e43fc3",
+  "webVersion": "8f3f30a30c"
 }

@@ -1,4 +1,4 @@
-import { buildLibrary } from './titles.js?v=458cf89e1a';
+import { buildLibrary } from './titles.js?v=8f3f30a30c';
 
 const ADDRESS_KEY = 'heimkino-handy:v1:home-address';
 export function serverAddress(value) {
@@ -11,6 +11,7 @@ export function serverAddress(value) {
 }
 const safeName = (value) => String(value ?? '').replace(/[\/\\]/g, ' ').trim();
 const code = encodeURIComponent;
+const cancelled = () => Object.assign(new Error('Filmstart abgebrochen.'), { name: 'AbortError' });
 
 export class HomeServer {
   constructor({ fetcher = (...args) => fetch(...args), storage = null } = {}) {
@@ -28,15 +29,20 @@ export class HomeServer {
     this.generation += 1; this.token = null; this.userId = null; this.serverId = null;
     this.status = 'Nicht verbunden'; this.count = 0; this.duplicates = 0;
   }
-  async request(path, { method = 'GET', body, timeout = 12000 } = {}) {
+  async request(path, { method = 'GET', body, timeout = 12000, signal } = {}) {
     const generation = this.generation, address = this.address, token = this.token;
     const url = new URL(path, `${address}/`);
     if (url.origin !== address || url.username || url.password) throw new Error('Ungültige Heimserver-Adresse.');
-    const controller = new AbortController(), timer = setTimeout(() => controller.abort(), timeout);
+    if (signal?.aborted) throw cancelled();
+    const controller = new AbortController(); let timedOut = false;
+    const abort = () => controller.abort();
+    signal?.addEventListener('abort', abort, { once: true });
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeout);
     try {
-      const headers = { Authorization: `MediaBrowser Client="Heimkino", Device="Browser", DeviceId="${this.deviceId}", Version="1.10.1"${token ? `, Token="${token}"` : ''}` };
+      const headers = { Authorization: `MediaBrowser Client="Heimkino", Device="Browser", DeviceId="${this.deviceId}", Version="1.10.2"${token ? `, Token="${token}"` : ''}` };
       if (body !== undefined) headers['Content-Type'] = 'application/json';
       const res = await this.fetcher(url.href, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer', signal: controller.signal });
+      if (signal?.aborted) throw cancelled();
       if (generation !== this.generation) throw new Error('Die Heimserver-Anmeldung wurde geändert.');
       if (res.status === 401) { this.disconnect(); this.status = 'Bitte erneut am Heimserver anmelden.'; throw new Error(this.status); }
       if (!res.ok) throw new Error(res.status === 403 ? 'Dieser Jellyfin-Nutzer hat hier keine Berechtigung.' : `Der Heimserver antwortet mit Fehler ${res.status}.`);
@@ -44,9 +50,11 @@ export class HomeServer {
       if (generation !== this.generation) throw new Error('Die Heimserver-Anmeldung wurde geändert.');
       return data;
     } catch (error) {
+      if (signal?.aborted) throw cancelled();
+      if (timedOut) throw new Error(path.includes('/PlaybackInfo') ? 'Der Heimserver hat innerhalb von 120 Sekunden keine Abspielinformationen geliefert. Die Vorbereitung dauert zu lange; bitte erneut versuchen.' : 'Der Heimserver hat nicht rechtzeitig geantwortet. Bitte Verbindung prüfen.');
       if (error instanceof TypeError || error.name === 'AbortError') throw new Error('Heimserver nicht erreichbar. Tailscale, Netzwerkfreigabe und Server-CORS prüfen.');
       throw error;
-    } finally { clearTimeout(timer); }
+    } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
   }
   async probe() {
     if (!this.address) throw new Error('Bitte zuerst die Serveradresse eingeben.');
@@ -119,11 +127,11 @@ export class HomeServer {
     this.count = items.length; this.status = 'Heimserver verbunden';
     return { items, meta };
   }
-  async playUrl(id) {
+  async playUrl(id, { signal } = {}) {
     if (!this.connected) throw new Error('Bitte am Heimserver anmelden und Tailscale einschalten.');
     const generation = this.generation;
     const nativeHls = Boolean(globalThis.document?.createElement('video').canPlayType?.('application/vnd.apple.mpegurl'));
-    const info = await this.request(`/Items/${code(id)}/PlaybackInfo?userId=${code(this.userId)}`, { method: 'POST', body: {
+    const info = await this.request(`/Items/${code(id)}/PlaybackInfo?userId=${code(this.userId)}`, { method: 'POST', timeout: 120000, signal, body: {
       UserId: this.userId, IsPlayback: true, AutoOpenLiveStream: true, MaxStreamingBitrate: 12000000,
       DeviceProfile: { Name: 'Heimkino', MaxStreamingBitrate: 12000000,
         DirectPlayProfiles: [{ Container: 'mp4,m4v', Type: 'Video', VideoCodec: 'h264', AudioCodec: 'aac,mp3' }],

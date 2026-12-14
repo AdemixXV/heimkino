@@ -1,5 +1,5 @@
-import { h } from './dom.js?v=458cf89e1a';
-import { homeServer, serverAddress } from './home-server.js?v=458cf89e1a';
+import { h } from './dom.js?v=8f3f30a30c';
+import { homeServer, serverAddress } from './home-server.js?v=8f3f30a30c';
 
 export function mountHomeServer({ onChange = async () => {} } = {}) {
   const root = h('section', { class: 'panel home-server', 'aria-label': 'Heimserver' });

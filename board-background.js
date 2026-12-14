@@ -1,4 +1,4 @@
-import { accessToken, sessionVersion } from './auth.js?v=458cf89e1a';
+import { accessToken, sessionVersion } from './auth.js?v=8f3f30a30c';
 
 // Executed in a real first-party WebView, so SPA refresh uses the supported browser/CORS flow.
 // Native code receives only the short-lived access token; refresh tokens stay in web storage.
