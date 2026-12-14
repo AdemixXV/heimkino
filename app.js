@@ -2,16 +2,16 @@
 // Detailseite mit Beschreibung, IMDb-Bewertung, FSK, Trailer, Besetzung und ähnlichen Filmen, Suche mit
 // Genres, Abspielen mit Weiterschauen. Alles kommt direkt aus OneDrive, die Filmdaten aus
 // "heimkino-katalog.json" (erzeugt auf dem Laptop von scripts/film-infos.js).
-import { AuthError, canSilentLogin, completeLogin, hasSession, isConfigured, login, logout, onSessionChange } from './auth.js?v=aa98696c12';
-import { announce, h } from './dom.js?v=aa98696c12';
-import { NBSP, formatBytes, formatDuration, initialOf, resolutionLabel } from './format.js?v=aa98696c12';
-import { LibraryAccessDenied, SignInNeeded, demo, oneDrive } from './sources.js?v=aa98696c12';
-import { allProgress, clearProgress, configureProgress, getProgress, isFinished, isResumable, rememberQuality, saveProgress, watchedItems } from './progress.js?v=aa98696c12';
-import { configureTitleAliases, hideContinue, isHidden, isSaved, restoreContinue, savedKeys, seenOverride, setSeen, toggleSaved } from './library-state.js?v=aa98696c12';
-import { mountBoard } from './board-view.js?v=aa98696c12';
-import { homeServer } from './home-server.js?v=aa98696c12';
-import { mergeLibraries } from './home-library.js?v=aa98696c12';
-import { mountHomeServer } from './home-server-view.js?v=aa98696c12';
+import { AuthError, canSilentLogin, completeLogin, hasSession, isConfigured, login, logout, onSessionChange } from './auth.js?v=458cf89e1a';
+import { announce, h } from './dom.js?v=458cf89e1a';
+import { NBSP, formatBytes, formatDuration, initialOf, resolutionLabel } from './format.js?v=458cf89e1a';
+import { LibraryAccessDenied, SignInNeeded, demo, oneDrive } from './sources.js?v=458cf89e1a';
+import { allProgress, clearProgress, configureProgress, getProgress, isFinished, isResumable, rememberQuality, saveProgress, watchedItems } from './progress.js?v=458cf89e1a';
+import { configureTitleAliases, hideContinue, isHidden, isSaved, restoreContinue, savedKeys, seenOverride, setSeen, toggleSaved } from './library-state.js?v=458cf89e1a';
+import { mountBoard } from './board-view.js?v=458cf89e1a';
+import { homeServer } from './home-server.js?v=458cf89e1a';
+import { mergeLibraries } from './home-library.js?v=458cf89e1a';
+import { mountHomeServer } from './home-server-view.js?v=458cf89e1a';
 
 const view = document.getElementById('view');
 const tabLinks = [...document.querySelectorAll('.tabs__link')];
@@ -27,7 +27,7 @@ if (intro) {
 
 const MODE_KEY = 'heimkino-handy:v1:mode';
 const CACHE_KEY = 'heimkino-handy:v4:library';
-const WEB_VERSION = 'aa98696c12';
+const WEB_VERSION = '458cf89e1a';
 const collator = new Intl.Collator('de', { numeric: true, sensitivity: 'base' });
 
 const state = {
@@ -1057,7 +1057,9 @@ function onVideoError(ctx) {
   ctx.media.replaceChildren(
     panel({
       title: 'Das Video lässt sich nicht abspielen',
-      text: error.code === 4 ? 'Dieses Format kennt der Browser nicht. Die Handy-Fassungen sind MP4 mit H.264, die laufen überall.' : 'Die Verbindung ist abgebrochen. Prüfe das Netz und versuch es noch einmal.',
+      text: ctx.homeActive || ctx.item.homeOnly
+        ? `Der Heimserver-Stream ${error.code === 3 ? 'konnte nicht decodiert werden' : error.code === 4 ? 'wurde vom Player abgelehnt' : 'konnte nicht geladen werden'} (V${error.code}). Bitte diese Meldung zur Fehlerprüfung angeben.`
+        : error.code === 4 ? 'Dieses Format kennt der Browser nicht. Die Handy-Fassungen sind MP4 mit H.264, die laufen überall.' : 'Die Verbindung ist abgebrochen. Prüfe das Netz und versuch es noch einmal.',
       tone: 'error',
       actions: [button('Noch einmal versuchen', () => { ctx.retried = false; mountVideo(ctx, { resumeAt: position, autoplay: true }); })],
     }),

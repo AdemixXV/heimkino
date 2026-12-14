@@ -1,5 +1,5 @@
-import { accessToken, sessionSignal, sessionVersion } from './auth.js?v=aa98696c12';
-import { CONFIG } from './config.js?v=aa98696c12';
+import { accessToken, sessionSignal, sessionVersion } from './auth.js?v=458cf89e1a';
+import { CONFIG } from './config.js?v=458cf89e1a';
 
 const GRAPH = 'https://graph.microsoft.com/v1.0';
 export const BOARD_NAME = 'Heimkino-Wuensche';

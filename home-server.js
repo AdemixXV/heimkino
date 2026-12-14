@@ -1,4 +1,4 @@
-import { buildLibrary } from './titles.js?v=aa98696c12';
+import { buildLibrary } from './titles.js?v=458cf89e1a';
 
 const ADDRESS_KEY = 'heimkino-handy:v1:home-address';
 export function serverAddress(value) {
@@ -34,7 +34,7 @@ export class HomeServer {
     if (url.origin !== address || url.username || url.password) throw new Error('Ungültige Heimserver-Adresse.');
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), timeout);
     try {
-      const headers = { Authorization: `MediaBrowser Client="Heimkino", Device="Browser", DeviceId="${this.deviceId}", Version="1.10.0"${token ? `, Token="${token}"` : ''}` };
+      const headers = { Authorization: `MediaBrowser Client="Heimkino", Device="Browser", DeviceId="${this.deviceId}", Version="1.10.1"${token ? `, Token="${token}"` : ''}` };
       if (body !== undefined) headers['Content-Type'] = 'application/json';
       const res = await this.fetcher(url.href, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer', signal: controller.signal });
       if (generation !== this.generation) throw new Error('Die Heimserver-Anmeldung wurde geändert.');
@@ -131,6 +131,10 @@ export class HomeServer {
         SubtitleProfiles: [{ Format: 'srt', Method: 'Encode' }, { Format: 'ass', Method: 'Encode' }] }
     } });
     this.ensure(generation);
+    if (info.ErrorCode) {
+      const reason = /^[A-Za-z0-9_]{1,60}$/.test(String(info.ErrorCode)) ? String(info.ErrorCode) : 'Unbekannt';
+      throw new Error(`Jellyfin hat den Filmstart abgelehnt (${reason}).`);
+    }
     const source = info.MediaSources?.find((s) => s.SupportsDirectPlay || s.TranscodingUrl);
     if (!source?.Id) throw new Error('Jellyfin liefert keine passende Medienquelle für dieses Gerät.');
     if (source.SupportsDirectPlay) return this.mediaUrl(`/Videos/${code(id)}/stream.mp4`, { Static: true, MediaSourceId: source.Id, DeviceId: this.deviceId, PlaySessionId: info.PlaySessionId });
