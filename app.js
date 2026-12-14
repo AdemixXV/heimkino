@@ -2,13 +2,16 @@
 // Detailseite mit Beschreibung, IMDb-Bewertung, FSK, Trailer, Besetzung und ähnlichen Filmen, Suche mit
 // Genres, Abspielen mit Weiterschauen. Alles kommt direkt aus OneDrive, die Filmdaten aus
 // "heimkino-katalog.json" (erzeugt auf dem Laptop von scripts/film-infos.js).
-import { AuthError, canSilentLogin, completeLogin, hasSession, isConfigured, login, logout, onSessionChange } from './auth.js?v=b1e234ccc2';
-import { announce, h } from './dom.js?v=b1e234ccc2';
-import { NBSP, formatBytes, formatDuration, initialOf, resolutionLabel } from './format.js?v=b1e234ccc2';
-import { LibraryAccessDenied, SignInNeeded, demo, oneDrive } from './sources.js?v=b1e234ccc2';
-import { allProgress, clearProgress, configureProgress, getProgress, isFinished, isResumable, rememberQuality, saveProgress, watchedItems } from './progress.js?v=b1e234ccc2';
-import { configureTitleAliases, hideContinue, isHidden, isSaved, restoreContinue, savedKeys, seenOverride, setSeen, toggleSaved } from './library-state.js?v=b1e234ccc2';
-import { mountBoard } from './board-view.js?v=b1e234ccc2';
+import { AuthError, canSilentLogin, completeLogin, hasSession, isConfigured, login, logout, onSessionChange } from './auth.js?v=aa98696c12';
+import { announce, h } from './dom.js?v=aa98696c12';
+import { NBSP, formatBytes, formatDuration, initialOf, resolutionLabel } from './format.js?v=aa98696c12';
+import { LibraryAccessDenied, SignInNeeded, demo, oneDrive } from './sources.js?v=aa98696c12';
+import { allProgress, clearProgress, configureProgress, getProgress, isFinished, isResumable, rememberQuality, saveProgress, watchedItems } from './progress.js?v=aa98696c12';
+import { configureTitleAliases, hideContinue, isHidden, isSaved, restoreContinue, savedKeys, seenOverride, setSeen, toggleSaved } from './library-state.js?v=aa98696c12';
+import { mountBoard } from './board-view.js?v=aa98696c12';
+import { homeServer } from './home-server.js?v=aa98696c12';
+import { mergeLibraries } from './home-library.js?v=aa98696c12';
+import { mountHomeServer } from './home-server-view.js?v=aa98696c12';
 
 const view = document.getElementById('view');
 const tabLinks = [...document.querySelectorAll('.tabs__link')];
@@ -24,7 +27,7 @@ if (intro) {
 
 const MODE_KEY = 'heimkino-handy:v1:mode';
 const CACHE_KEY = 'heimkino-handy:v4:library';
-const WEB_VERSION = 'b1e234ccc2';
+const WEB_VERSION = 'aa98696c12';
 const collator = new Intl.Collator('de', { numeric: true, sensitivity: 'base' });
 
 const state = {
@@ -365,13 +368,18 @@ function setLibrary(library) {
 async function loadLibrary() {
   const source = state.source;
   const session = state.sessionId;
+  const homeGeneration = homeServer.generation;
   state.loading = true;
   try {
-    const result = await source.library();
+    const [base, home] = await Promise.all([source.library(), source === oneDrive ? homeServer.library().catch(() => {
+      homeServer.status = homeServer.connected ? 'Heimserver nicht erreichbar – Tailscale prüfen' : 'Bitte erneut am Heimserver anmelden'; return null;
+    }) : null]);
     if (session !== state.sessionId || source !== state.source) return false;
+    const result = mergeLibraries(base, homeGeneration === homeServer.generation ? home : null);
+    homeServer.duplicates = result.duplicates ?? 0;
     setLibrary({ ...result, at: Date.now() });
     state.error = null;
-    if (state.source === oneDrive) storageSet('localStorage', CACHE_KEY, JSON.stringify(state.library));
+    if (state.source === oneDrive) storageSet('localStorage', CACHE_KEY, JSON.stringify({ ...base, at: Date.now() }));
     return true;
   } catch (err) {
     if (session !== state.sessionId || source !== state.source) return false;
@@ -639,6 +647,7 @@ function versionFooter() {
 }
 
 function renderProfile() {
+  state.teardown?.(); state.teardown = null;
   document.title = 'Profil | Heimkino';
   const lib = state.library;
   const isDemo = state.source === demo;
@@ -652,6 +661,8 @@ function renderProfile() {
     storageSet('localStorage', CACHE_KEY, null);
     window.location.replace(window.location.pathname);
   };
+  const homeSection = isDemo ? null : mountHomeServer({ onChange: async () => { await loadLibrary(); if (state.route.name === 'profile') renderProfile(); } });
+  if (homeSection) state.teardown = () => homeSection.dispose?.();
   view.replaceChildren(
     h(
       'div',
@@ -667,6 +678,7 @@ function renderProfile() {
         'profile__card',
       ),
       h('div', { class: 'actions' }, refreshButton, !isDemo && button('Konto wechseln', switchAccount, 'btn--quiet'), isDemo ? button('Demo beenden', endDemo, 'btn--quiet') : button('Abmelden', signOut, 'btn--quiet')),
+      homeSection,
       hasMeta && h('p', { class: 'credit', text: 'Diese App nutzt die TMDB-API, ist aber nicht von TMDB unterstützt oder zertifiziert.' }),
       versionFooter(),
     ),
@@ -951,7 +963,15 @@ async function mountVideo(ctx, { resumeAt = null, autoplay = false } = {}) {
   ctx.resumeAt = resumeAt;
   let url;
   try {
-    url = await state.source.playUrl(item);
+    ctx.homeActive = false;
+    if (item.home && !ctx.forceOneDrive && homeServer.connected) {
+      try { url = await homeServer.playUrl(item.home.id); ctx.homeActive = true; }
+      catch (error) { if (item.homeOnly) throw error; ctx.forceOneDrive = true; }
+    }
+    if (!url) {
+      if (item.homeOnly) throw new Error('Heimserver nicht verbunden. Tailscale einschalten und im Profil am Heimserver anmelden.');
+      url = await state.source.playUrl(item);
+    }
   } catch (err) {
     if (ctx.token !== state.renderId) return;
     if (err instanceof SignInNeeded) {
@@ -1029,6 +1049,7 @@ function onVideoError(ctx) {
   const position = ctx.video.currentTime > 0 ? ctx.video.currentTime : (ctx.resumeAt ?? getProgress(ctx.item.id)?.t ?? 0);
   if (!ctx.retried) {
     ctx.retried = true;
+    if (ctx.homeActive && !ctx.item.homeOnly) ctx.forceOneDrive = true;
     mountVideo(ctx, { resumeAt: position, autoplay: Boolean(ctx.shouldPlay) });
     return;
   }
@@ -1293,6 +1314,7 @@ function endDemo() {
 // ---------- Ablauf ----------
 
 window.addEventListener('heimkino-update-state', () => {
+  if (document.activeElement?.closest?.('.home-server form')) return;
   if (state.route.name === 'profile' && !document.body.hasAttribute('data-locked')) renderProfile();
 });
 
@@ -1380,6 +1402,7 @@ function renderAfterLibraryUpdate() {
 }
 
 function invalidateSession() {
+  homeServer.disconnect();
   state.sessionId += 1;
   state.renderId += 1;
   state.teardown?.();
